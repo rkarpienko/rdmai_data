@@ -1,0 +1,14 @@
+# secrets: never commit API keys
+.Renviron
+
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+
+# downloaded raw answers (large, re-created by the scripts); keep the folder
+data/cache/*
+!data/cache/.gitkeep
+
+# your own Kobo project id, written by kobo/kobo_upload.R
+kobo/kobo_asset_uid.txt

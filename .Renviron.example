@@ -1,0 +1,10 @@
+# Copy this file to .Renviron (same folder), fill in your own values, and
+# restart R. Never commit .Renviron: it is listed in .gitignore.
+# Read the values in R with Sys.getenv("EBAY_CLIENT_ID").
+EBAY_CLIENT_ID=your-client-id
+EBAY_CLIENT_SECRET=your-client-secret
+
+# KoboToolbox (kobo/kobo_upload.R, kobo_download.R): account menu, Security, API key
+KOBO_TOKEN=your-kobo-api-key
+# Hugging Face (R/06_hf_sentiment.R): a fine-grained token with the Inference Providers permission
+HF_TOKEN=your-hugging-face-token
