@@ -30,10 +30,12 @@ cat(ifelse(ids_known, "PASS", "FAIL"), "every item_id exists in", listings_file,
 
 # ---- 3. the notes and the script --------------------------------------------
 has_notes <- file.exists("outputs/model_notes.md")
-notes_lines <- 0
-if (has_notes) notes_lines <- length(readLines("outputs/model_notes.md", warn = FALSE))
-notes_ok <- has_notes && notes_lines >= 10
-cat(ifelse(notes_ok, "PASS", "FAIL"), "outputs/model_notes.md exists and has at least 10 lines:", notes_lines, "lines\n")
+notes_text <- ""
+if (has_notes) notes_text <- readLines("outputs/model_notes.md", warn = FALSE)
+notes_lines <- length(notes_text)
+placeholder_left <- any(grepl("replace this", notes_text))
+notes_ok <- has_notes && notes_lines >= 10 && !placeholder_left
+cat(ifelse(notes_ok, "PASS", "FAIL"), "outputs/model_notes.md written: at least 10 lines and the placeholder replaced:", notes_lines, "lines\n")
 
 has_script <- file.exists("R/05_price_model.R")
 cat(ifelse(has_script, "PASS", "FAIL"), "R/05_price_model.R exists\n")

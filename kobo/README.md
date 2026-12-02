@@ -37,8 +37,8 @@ Documentation: support.kobotoolbox.org (API, API key, XLSForm), xlsform.org (for
 ## Your own survey
 
 - Write the questions as rows of the `survey` sheet: `type`, `name`, `label`, and for sliders `parameters` such as `start=0;end=600;step=5`. An agent can draft the sheet from a list of questions; read it before you upload it.
-- Change `FORM` and `NAME` at the top of `kobo_upload.R`. Every upload creates a new project; delete test projects in Kobo.
-- Adapt the flattening in `kobo_download.R` (`one()`) to your question names. Open `data/cache/kobo_submissions.json` to see the raw shape first.
+- Change `form` and `name` at the top of `kobo_upload.R`. Every upload creates a new project; delete test projects in Kobo.
+- Adapt the `pivot_longer()` step in `kobo_download.R` to your question names. Open `data/cache/kobo_submissions.json` to see the raw shape first.
 - Personal data: nicknames and free text are personal data once they can be linked to a person. Keep the raw JSON in `data/cache/` (ignored by git) and never in `outputs/`.
 
 ## If something goes wrong
