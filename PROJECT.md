@@ -7,7 +7,7 @@ The page the AI reads first. Fill in the gap in angle brackets and delete the br
 - How we work: propose a plan and wait for my approval before you act. One script at a time. Show me the output of every run, including the checks at the end.
 - Checks: every script ends with a `stopifnot()` block whose conditions have names. A script is done when it runs top to bottom without stopping and I have looked at one output file myself.
 - Keys: API keys live in `.Renviron` and are read with `Sys.getenv()`. Never print them, never write them into a file, never commit them.
-- Fetching: read robots.txt and the terms first; one request per second; cache raw responses in `data/cache/`; never fetch willhaben.at.
+- Fetching: read robots.txt and the terms first; one request per second; cache raw responses in `data/cache/`; never loop over willhaben.at (the one saved page in `R/03b` is the opener for a discussion, not a data source).
 - Never: edit `data/raw/`, install packages without asking, delete files, invent a number, put personal data into `outputs/`.
 
 ## How the scripts are written (keep this style when you extend them)

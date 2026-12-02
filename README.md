@@ -26,6 +26,7 @@ Session 3 of RDMAI (WU Vienna, winter term 2026/27). Fork this repository, open 
 | API without a key | `R/02_api_pageviews.R` | Wikimedia pageviews of "Skifahren" | an endpoint from the documentation, JSON to a table, a cache |
 | API with a key | `R/02b_api_ebay.R` | eBay Browse search: ski gear near 1020 Vienna | a token, keys in `.Renviron`, pagination, a snapshot |
 | Page | `R/03_scrape_books.R` | books.toscrape.com, a site built for practice | robots.txt first, selectors, a pause, a cache |
+| Page, once | `R/03b_willhaben_one_page.R` | one willhaben.at search page, 50 ski offers in Vienna | the data hidden in a script tag, unnest to a table, then robots.txt and the discussion |
 | Model | `R/05_price_model.R` | `data/raw/ski_listings.csv` | the exercise template |
 | Ladder | `R/05b_model_ladder.R` | `data/raw/ski_listings.csv` | seven models on one split, from the median to boosting: what each predicts, what you can still explain |
 | Survey API | `kobo/kobo_upload.R`, `kobo/kobo_download.R` | a KoboToolbox survey you create and read through its API | a form as a spreadsheet, create and deploy by API, JSON to one row per answer; see `kobo/README.md` |
@@ -52,7 +53,7 @@ Commit after each script runs clean, with a message that names the script.
 ## Rules that apply to data
 
 - `data/raw/` is never edited. Scripts write to `data/clean/` and `outputs/`.
-- Read robots.txt and the terms of use before fetching any page. willhaben.at forbids automated access, so we do not fetch it.
+- Read robots.txt and the terms of use before fetching any page. willhaben.at forbids automated access: `R/03b` fetches one page once, for the discussion in the session, and nothing more.
 - Keys and tokens stay in `.Renviron`. If a key ever lands in a commit, treat it as leaked and replace it.
 - One request per second, and cache what you fetched in `data/cache/` (ignored by git).
 - No personal data beyond what the source publishes, and none in `outputs/` or in the repository.
