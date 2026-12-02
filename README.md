@@ -1,6 +1,6 @@
 # rdmai_data: four ways to get data, one way to work
 
-Session 3 of RDMAI (WU Vienna, winter term 2026/27). Fork this repository, open it as a project, and run the scripts in order with your AI agent beside you. Each script is a worked example you extend. Each one ends with checks that say PASS or FAIL.
+Session 3 of RDMAI (WU Vienna, winter term 2026/27). Fork this repository, open it as a project, and run the scripts in order with your AI agent beside you. Each script is a worked example you extend: one straight line of numbered steps, and at the end a few lines that check what must be true.
 
 ## Setup (10 min)
 
@@ -10,7 +10,6 @@ Session 3 of RDMAI (WU Vienna, winter term 2026/27). Fork this repository, open 
 
    ```r
    source("R/00_setup.R")
-   ensure_packages(install = TRUE)
    ```
 
 4. Then the first script:
@@ -31,7 +30,9 @@ Session 3 of RDMAI (WU Vienna, winter term 2026/27). Fork this repository, open 
 | Ladder | `R/05b_model_ladder.R` | `data/raw/ski_listings.csv` | seven models on one split, from the median to boosting: what each predicts, what you can still explain |
 | Survey API | `kobo/kobo_upload.R`, `kobo/kobo_download.R` | a KoboToolbox survey you create and read through its API | a form as a spreadsheet, create and deploy by API, JSON to one row per answer; see `kobo/README.md` |
 
-`R/04_checks.R` holds the check functions every script uses. `R/06_hf_sentiment.R` sends review titles to a text model on Hugging Face (needs `HF_TOKEN`). `codebook/` explains every column of every file. Read the codebook before you read the data.
+`R/06_hf_sentiment.R` sends review titles to a text model on Hugging Face (needs `HF_TOKEN`). `kobo/` runs a survey through the KoboToolbox API. `codebook/` explains every column of every file. Read the codebook before you read the data.
+
+Run a script line by line with Ctrl+Enter in VS Code (or Ctrl+Enter in RStudio) to see every result, or all at once with `source("R/01_local_reviews.R", echo = TRUE)`. The scripts are written to be read top to bottom: no helper functions, generic package functions only, one step per block. The rules are in `PROJECT.md` under "How the scripts are written"; keep them when you extend a script, and point your agent at them.
 
 ## Working with your agent
 
@@ -39,7 +40,7 @@ The ladder from session 2, applied to data:
 
 1. **Context.** Fill in `PROJECT.md` and save a copy as `AGENTS.md` (Copilot, Codex, Cursor) or `CLAUDE.md` (Claude Code). Point the agent at the codebook.
 2. **Brief and plan.** For every script: the goal, what done looks like (the checks), what it may touch, where it stops. Then: "Propose a plan. Do not execute until I approve." Read the plan against the codebook before you say yes.
-3. **Check.** Every script ends with `check_table()`. Read the evidence it prints, then open one output file yourself.
+3. **Check.** Every script prints what it looked at (counts, ranges, tables) and ends with a `stopifnot()` block with a named condition per line. Read the printed evidence, then open one output file yourself.
 4. **Keys and rules.** Keys live in `.Renviron`, never in code, never in a commit. One request per second to any site. Raw files are never edited.
 
 Commit after each script runs clean, with a message that names the script.

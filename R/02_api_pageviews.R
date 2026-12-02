@@ -1,68 +1,75 @@
-# R/02_api_pageviews.R -- daily Wikipedia page views from the Wikimedia REST API
-#
-# What: downloads daily views of two German Wikipedia articles (no API key),
-#       caches the raw JSON, builds a tidy table, draws two plots, runs checks.
-# Inputs:  the Wikimedia pageviews API (or the cache in data/cache/).
-# Outputs: data/cache/pageviews_{article}.json, data/raw/pageviews_ski.csv,
-#          outputs/pageviews_daily.png, outputs/pageviews_monthly.png
-# How to run: source("R/02_api_pageviews.R") from the project root, or
-#   "C:/Program Files/R/R-4.5.2/bin/Rscript.exe" R/02_api_pageviews.R
+# R/02_api_pageviews.R: daily views of two German Wikipedia articles from the
+# Wikimedia pageviews API (no key), cached, tidied, checked, drawn.
+# Needs:  the internet once; afterwards the cache in data/cache/pageviews_<article>.json.
+# Writes: data/raw/pageviews_ski.csv, outputs/pageviews_daily.png, outputs/pageviews_monthly.png.
+# Run:    source("R/02_api_pageviews.R") from the project folder.
 
-source("R/00_setup.R")
 library(httr2)
 library(jsonlite)
 library(dplyr)
-library(ggplot2)
 library(lubridate)
-source("R/04_checks.R")
+library(readr)
+library(ggplot2)
 
-ARTICLES <- c("Skifahren", "Ski")
-START <- "20230101"
-END <- "20261130"
 # Wikimedia asks every client to say who it is. Change this for your own project.
-USER_AGENT <- "rdmai-course/1.0 (WU Vienna teaching repository; https://github.com/rkarpienko/rdmai_data)"
+user_agent <- "rdmai-course/1.0 (WU Vienna teaching repository; https://github.com/rkarpienko/rdmai_data)"
 
-# ---- 1. download one article (or read it from the cache) --------------------
-# Returns the parsed JSON as a list. Article names with spaces or umlauts
-# would need URLencode(article, reserved = TRUE).
-fetch_pageviews <- function(article) {
+# ---- 1. collect: one call per article, the raw answer kept in the cache -------
+# The URL names the project, the platform (all-access), the agent (user: no
+# bots), the article, the step (daily) and the first and last day. A cache file
+# that exists is read instead of asking the API again.
+pageviews <- NULL
+for (article in c("Skifahren", "Ski")) {
   cache_file <- paste0("data/cache/pageviews_", article, ".json")
-  if (file.exists(cache_file)) {
-    cat("Cache hit, no API call:", cache_file, "\n")
-    return(fromJSON(cache_file))
+  if (!file.exists(cache_file)) {
+    url <- paste0("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/",
+                  "de.wikipedia/all-access/user/", article, "/daily/20230101/20261130")
+    cat("Calling the API:", url, "\n")
+    resp <- request(url) |>
+      req_user_agent(user_agent) |>
+      req_perform()
+    writeLines(resp_body_string(resp), cache_file)
   }
-  url <- paste0("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/",
-                "de.wikipedia/all-access/user/", article, "/daily/", START, "/", END)
-  cat("Calling the API:", url, "\n")
-  resp <- request(url) |>
-    req_user_agent(USER_AGENT) |>
-    req_perform()
-  writeLines(resp_body_string(resp), cache_file)   # keep the raw answer
-  resp_body_json(resp, simplifyVector = TRUE)
+  answer <- fromJSON(cache_file)          # fromJSON reads a file or a text
+  pageviews <- bind_rows(pageviews, answer$items)
 }
 
-# Catch network errors so the script still finishes with whatever we have.
-safe_fetch <- function(article) {
-  tryCatch(fetch_pageviews(article), error = function(e) {
-    cat("Could not fetch", article, ":", conditionMessage(e), "\n")
-    NULL
-  })
-}
-raw_list <- lapply(ARTICLES, safe_fetch)
+# ---- 2. look before you touch anything --------------------------------------
+head(pageviews, 3)              # timestamp is text like "2023010100": year, month, day, hour
+count(pageviews, article)       # about 1,430 days each
 
-# ---- 2. JSON -> data.frame(article, date, views) ----------------------------
-# Each answer has $items with article, timestamp ("2023010100") and views.
-to_table <- function(js) {
-  if (is.null(js)) return(NULL)
-  data.frame(article = js$items$article,
-             date = as.Date(substr(js$items$timestamp, 1, 8), format = "%Y%m%d"),
-             views = js$items$views)
-}
-pageviews <- bind_rows(lapply(raw_list, to_table))
-if (nrow(pageviews) == 0) stop("No data: the API calls failed and there is no cache yet.")
-write.csv(pageviews, "data/raw/pageviews_ski.csv", row.names = FALSE)
+# ---- 3. tidy: three columns and a real date ---------------------------------
+pageviews <- pageviews |>
+  mutate(day = substr(timestamp, 1, 8),
+         date = ymd(day)) |>
+  select(article, date, views)
 
-# ---- 3. plots ---------------------------------------------------------------
+range(pageviews$date)
+summary(pageviews$views)
+
+# ---- 4. look at the gaps, then check ----------------------------------------
+# A day without data is simply missing from the answer, not reported as 0. If a
+# series has as many rows as days between its first and last date, it has no gaps.
+per_article <- pageviews |>
+  group_by(article) |>
+  summarise(rows = n(), first = min(date), last = max(date),
+            days = as.integer(last - first) + 1)
+print(per_article)
+cat("Days missing from the answers:", sum(per_article$days - per_article$rows), "\n")
+
+stopifnot(
+  "two articles" = n_distinct(pageviews$article) == 2,
+  "every date parsed" = all(!is.na(pageviews$date)),
+  "no negative views" = all(pageviews$views >= 0),
+  "one row per article and day" = nrow(distinct(pageviews, article, date)) == nrow(pageviews),
+  "at least a year per article" = all(per_article$rows >= 365)
+)
+
+# ---- 5. save ----------------------------------------------------------------
+write_csv(pageviews, "data/raw/pageviews_ski.csv")
+
+# ---- 6. two pictures --------------------------------------------------------
+# The daily line is spiky; the monthly mean shows the ski season.
 p1 <- ggplot(pageviews, aes(x = date, y = views, colour = article)) + geom_line() +
   labs(title = "Daily views, de.wikipedia", x = NULL, y = "Views", colour = NULL)
 ggsave("outputs/pageviews_daily.png", p1, width = 7, height = 4, dpi = 120)
@@ -76,23 +83,6 @@ p2 <- ggplot(monthly, aes(x = month, y = mean_views, colour = article)) + geom_l
        x = NULL, y = "Mean daily views", colour = NULL)
 ggsave("outputs/pageviews_monthly.png", p2, width = 7, height = 4, dpi = 120)
 
-# ---- checks -----------------------------------------------------------------
-rows_per_article <- table(pageviews$article)
-# Days without data are simply missing from the API answer: list them.
-missing_days <- function(d) {
-  all_days <- seq(min(d), max(d), by = "day")
-  all_days[!all_days %in% d]
-}
-gaps <- sapply(split(pageviews$date, pageviews$article), function(d) {
-  m <- missing_days(d)
-  if (length(m) == 0) "no gaps" else paste(length(m), "missing days, first:", m[1])
-})
-check_table(
-  pageviews, required = c("article", "date", "views"), dates = "date",
-  rules = list(
-    "rows per article (about 1430 expected)" = paste(names(rows_per_article), rows_per_article),
-    "no negative views" = pageviews$views >= 0,
-    "dates unique per article" = !duplicated(pageviews[, c("article", "date")]),
-    "gaps" = paste(names(gaps), gaps)
-  )
-)
+# ---- 7. one line for the log ------------------------------------------------
+cat("pageviews:", nrow(pageviews), "article-days from", format(min(pageviews$date)), "to",
+    format(max(pageviews$date)), "; median daily views", median(pageviews$views), "; two plots in outputs/\n")

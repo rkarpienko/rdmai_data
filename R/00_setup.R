@@ -1,54 +1,33 @@
-# R/00_setup.R -- packages and folders
-#
-# What: lists the packages the course scripts need, tells you which ones are
-#       missing, installs them on request, and creates the working folders.
-# Inputs:  none.
-# Outputs: folders data/clean, data/cache, outputs (created if missing).
-# How to run: source("R/00_setup.R") from the project root, then ONCE:
-#             ensure_packages(install = TRUE)
-#   or from a terminal:
-#             "C:/Program Files/R/R-4.5.2/bin/Rscript.exe" R/00_setup.R
-# Every other script sources this file at the top.
+# R/00_setup.R: install the packages the scripts use, create the folders.
+# Run once: source("R/00_setup.R") from the project folder (the one with
+# rdmai_data.Rproj). After that, every script starts with its own library() lines.
 
-# All scripts assume the working directory is the project root.
-if (!file.exists("R/00_setup.R")) {
-  stop("Please set the working directory to the project root (the folder ",
-       "that contains rdmai_data.Rproj) and run again.")
+# ---- 1. the packages --------------------------------------------------------
+# readr reads and writes CSV, dplyr and tidyr tidy tables, stringr handles text,
+# lubridate dates, ggplot2 draws, httr2 talks to APIs, jsonlite reads JSON,
+# rvest reads HTML, caret fits the models in R/05b, ranger is the random forest.
+packages <- c("readr", "dplyr", "tidyr", "stringr", "lubridate", "ggplot2",
+              "httr2", "jsonlite", "rvest", "forcats",
+              "caret", "ranger", "glmnet", "rpart", "mgcv", "xgboost")
+
+installed <- packages %in% rownames(installed.packages())
+print(data.frame(package = packages, installed = installed))
+
+# Install only what is missing. Nothing happens if everything is there.
+if (any(!installed)) {
+  install.packages(packages[!installed], repos = "https://cloud.r-project.org")
 }
 
-# Packages used across the scripts.
-NEEDED <- c("readr", "dplyr", "tidyr", "ggplot2", "stringr", "lubridate",
-            "httr2", "jsonlite", "rvest", "ranger",
-            "glmnet", "rpart", "mgcv", "xgboost")   # R/05b_model_ladder.R
+# ---- 2. the folders ---------------------------------------------------------
+# Scripts read data/raw, write data/clean and outputs, and cache downloads in data/cache.
+dir.create("data/clean", showWarnings = FALSE)
+dir.create("data/cache", showWarnings = FALSE)
+dir.create("outputs", showWarnings = FALSE)
 
-# Print which packages are missing. Install them only when install = TRUE.
-ensure_packages <- function(pkgs = NEEDED, install = FALSE) {
-  missing <- pkgs[!pkgs %in% rownames(installed.packages())]
-  if (length(missing) == 0) {
-    cat("All", length(pkgs), "packages are installed.\n")
-  } else {
-    cat("Missing packages:", paste(missing, collapse = ", "), "\n")
-    if (install) {
-      install.packages(missing, repos = "https://cloud.r-project.org")
-    } else {
-      cat("Run ensure_packages(install = TRUE) to install them.\n")
-    }
-  }
-  invisible(missing)
-}
-
-# Create the folders the scripts write into.
-FOLDERS <- c("data/clean", "data/cache", "outputs")
-for (folder in FOLDERS) {
-  if (!dir.exists(folder)) dir.create(folder, recursive = TRUE)
-}
-
-ensure_packages()
-
-# ---- checks -----------------------------------------------------------------
-source("R/04_checks.R")
-pkg_status <- data.frame(package = NEEDED,
-                         installed = NEEDED %in% rownames(installed.packages()))
-check_table(pkg_status, expect_rows = length(NEEDED),
-            rules = list("all packages installed" = pkg_status$installed,
-                         "folders exist" = dir.exists(FOLDERS)))
+# ---- 3. check ---------------------------------------------------------------
+stopifnot(
+  "working directory is the project folder" = file.exists("rdmai_data.Rproj"),
+  "all packages installed" = all(packages %in% rownames(installed.packages())),
+  "folders exist" = all(dir.exists(c("data/clean", "data/cache", "outputs")))
+)
+cat("Setup complete. Next: source(\"R/01_local_reviews.R\")\n")

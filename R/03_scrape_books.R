@@ -1,128 +1,105 @@
-# R/03_scrape_books.R -- robots.txt check, then scrape books.toscrape.com
-#
-# What: a small base-R robots.txt checker, shown on a real shop (not allowed)
-#       and on books.toscrape.com (a site built for scraping practice). Then
-#       scrapes 50 catalogue pages with rvest, caching every page's HTML.
-# Inputs:  the two websites (or the cache in data/cache/books/).
-# Outputs: data/cache/books/page-{n}.html, data/raw/books.csv,
-#          outputs/books_price_hist.png, outputs/books_rating_bar.png
-# How to run: source("R/03_scrape_books.R") from the project root, or
-#   "C:/Program Files/R/R-4.5.2/bin/Rscript.exe" R/03_scrape_books.R
+# R/03_scrape_books.R: read two robots.txt files, then scrape the 50 catalogue pages
+# of books.toscrape.com (a shop built for scraping practice), cached, one row per book.
+# Needs:  the internet once; afterwards the cache in data/cache/books/page-<n>.html.
+# Writes: data/raw/books.csv, outputs/books_price_hist.png, outputs/books_rating_bar.png.
+# Run:    source("R/03_scrape_books.R") from the project folder.
 
-source("R/00_setup.R")
 library(httr2)
 library(rvest)
+library(dplyr)
+library(stringr)
 library(readr)
 library(ggplot2)
-source("R/04_checks.R")
 
-USER_AGENT <- "rdmai-course/1.0 (WU Vienna teaching repository; https://github.com/rkarpienko/rdmai_data)"
-options(HTTPUserAgent = USER_AGENT)   # also used by base R downloads
+user_agent <- "rdmai-course/1.0 (WU Vienna teaching repository; https://github.com/rkarpienko/rdmai_data)"
+options(HTTPUserAgent = user_agent)        # readLines() below sends it too
 
-# ---- 1. robots_allowed(): may this URL be fetched by a robot? ---------------
-# Simplified: reads the block for "User-agent: *" (lines until the next
-# User-agent line), ignores Allow lines, converts Disallow patterns to regex.
-robots_allowed <- function(url, agent = "*") {
-  host <- sub("^(https?://[^/]+).*$", "\\1", url)
-  path <- sub("^https?://[^/]+", "", url)          # path plus query string
-  if (path == "") path <- "/"
-  txt <- tryCatch(readLines(paste0(host, "/robots.txt"), warn = FALSE),
-                  warning = function(w) w, error = function(e) e)
-  if (inherits(txt, "condition")) {                 # no file, or no network
-    if (grepl("404", conditionMessage(txt))) {
-      cat("No robots.txt (404): nothing is disallowed.\n")
-      return(TRUE)
-    }
-    stop("Could not read robots.txt: ", conditionMessage(txt))
-  }
-  cat("robots.txt header:\n"); cat(head(txt[grepl("^#", txt)], 3), sep = "\n")
-  ua_lines <- grep("^User-agent:", txt, ignore.case = TRUE)
-  ua_names <- trimws(sub("^User-agent:", "", txt[ua_lines], ignore.case = TRUE))
-  start <- ua_lines[ua_names == agent][1]
-  if (is.na(start)) { cat("No block for this agent: allowed.\n"); return(TRUE) }
-  later <- ua_lines[ua_lines > start]
-  end <- if (length(later) > 0) later[1] - 1 else length(txt)
-  block <- txt[start:end]
-  rules <- trimws(sub("^Disallow:", "", block[grepl("^Disallow:", block, ignore.case = TRUE)]))
-  rules <- rules[rules != ""]                       # "Disallow:" alone allows all
-  to_regex <- function(p) {                         # escape . ? + then * -> .*
-    p <- gsub(".", "\\.", p, fixed = TRUE)
-    p <- gsub("?", "\\?", p, fixed = TRUE)
-    p <- gsub("+", "\\+", p, fixed = TRUE)
-    paste0("^", gsub("*", ".*", p, fixed = TRUE))   # a final $ keeps its meaning
-  }
-  hit <- rules[sapply(rules, function(r) grepl(to_regex(r), path))]
-  if (length(hit) > 0) cat("Matching rule: Disallow:", hit[1], "-> NOT allowed\n")
-  else cat("No Disallow rule matches", path, "-> allowed\n")
-  length(hit) == 0
-}
+# ---- 1. robots.txt: what does each site allow a robot to do? -----------------
+# willhaben.at says in its first line that automated access is forbidden, and its
+# Disallow lines cover every search URL with a keyword. So no script of this
+# course fetches a willhaben page; this file is all we ever read from the site.
+robots_willhaben <- readLines("https://www.willhaben.at/robots.txt", warn = FALSE)
+length(robots_willhaben)                       # about 130 lines
+robots_willhaben[1:4]                          # the comment, then "User-agent: *"
+str_subset(robots_willhaben, "keyword")        # "Disallow: /*?*keyword=*"
 
-cat("\n== willhaben.at ==\n")
-ok_willhaben <- tryCatch(
-  robots_allowed("https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword=ski"),
-  error = function(e) { cat(conditionMessage(e), "\n"); NA })
-cat("willhaben allowed:", ok_willhaben, "- so we do not scrape it.\n")
+# books.toscrape.com has no robots.txt at all: the server answers 404, which the
+# course treats as "nothing disallowed". readLines() stops on a 404, so this one
+# request goes through httr2 with the rule that no status counts as an error.
+robots_books <- request("https://books.toscrape.com/robots.txt") |>
+  req_user_agent(user_agent) |>
+  req_error(is_error = ~ FALSE) |>
+  req_perform()
+resp_status(robots_books)                      # 404: no file. 200 would mean: read it first.
+if (resp_status(robots_books) == 200) cat(resp_body_string(robots_books))
 
-cat("\n== books.toscrape.com ==\n")
-ok_books <- tryCatch(robots_allowed("https://books.toscrape.com/catalogue/page-1.html"),
-                     error = function(e) { cat(conditionMessage(e), "\n"); NA })
-if (isFALSE(ok_books)) stop("robots.txt does not allow this URL. Do not scrape it.")
-online <- !is.na(ok_books)                         # NA means the network is down
-if (!online) cat("Network seems down: using cached pages only.\n")
-
-# ---- 2. fetch pages (cache first, 1 second pause between live requests) -----
+# ---- 2. collect: 50 pages, cached, one second between live requests ----------
+# Each page has 20 article.product_pod blocks. Title and link sit in h3 a, the
+# price in p.price_color, the rating is the second class of p.star-rating
+# ("star-rating Three"), the stock text in p.instock.availability.
 dir.create("data/cache/books", showWarnings = FALSE)
-get_page <- function(n) {
-  cache_file <- sprintf("data/cache/books/page-%d.html", n)
+books <- NULL
+for (n in 1:50) {
+  cache_file <- paste0("data/cache/books/page-", n, ".html")
   if (!file.exists(cache_file)) {
-    if (!online) return(NULL)
-    url <- sprintf("https://books.toscrape.com/catalogue/page-%d.html", n)
-    resp <- tryCatch(request(url) |> req_user_agent(USER_AGENT) |> req_perform(),
-                     error = function(e) { cat("Page", n, "failed:", conditionMessage(e), "\n"); NULL })
-    Sys.sleep(1)
-    if (is.null(resp)) return(NULL)
+    url <- paste0("https://books.toscrape.com/catalogue/page-", n, ".html")
+    resp <- request(url) |>
+      req_user_agent(user_agent) |>
+      req_perform()
     writeLines(resp_body_string(resp), cache_file, useBytes = TRUE)
+    Sys.sleep(1)
   }
-  read_html(cache_file, encoding = "UTF-8")
-}
-
-# ---- 3. parse one page: one row per article.product_pod ---------------------
-RATING_WORDS <- c(One = 1L, Two = 2L, Three = 3L, Four = 4L, Five = 5L)
-parse_page <- function(page, n) {
+  page <- read_html(cache_file, encoding = "UTF-8")
   pods <- html_elements(page, "article.product_pod")
-  price_text <- html_text2(html_element(pods, "p.price_color"))
+  links      <- html_element(pods, "h3 a")
+  price_text <- html_text2(html_element(pods, "p.price_color"))          # "£51.77"
   star_class <- html_attr(html_element(pods, "p.star-rating"), "class")  # "star-rating Three"
-  data.frame(
-    page = n,
-    title = html_attr(html_element(pods, "h3 a"), "title"),
-    price_gbp = parse_number(gsub("[£Â]", "", price_text)),   # drop pound sign and mojibake
-    rating = unname(RATING_WORDS[sub("^star-rating ", "", star_class)]),
-    availability = trimws(html_text2(html_element(pods, "p.instock.availability"))),
-    url = html_attr(html_element(pods, "h3 a"), "href")
-  )
+  stock_text <- html_text2(html_element(pods, "p.instock.availability"))  # line breaks around "In stock"
+  one_page <- tibble(page = n,
+                     title = html_attr(links, "title"),
+                     price_gbp = parse_number(price_text),
+                     rating_word = str_remove(star_class, "star-rating "),
+                     availability = str_squish(stock_text),
+                     url = html_attr(links, "href"))
+  books <- bind_rows(books, one_page)
 }
 
-books <- do.call(rbind, lapply(1:50, function(n) {
-  page <- get_page(n)
-  if (is.null(page)) NULL else parse_page(page, n)
-}))
+# ---- 3. look before you touch anything --------------------------------------
+nrow(books)                     # 50 pages times 20 books
+head(books, 3)
+table(books$rating_word)        # One to Five, as words
+range(books$price_gbp)          # 10.00 to 59.99
+table(books$availability)       # "In stock" for every book
+
+# ---- 4. tidy: the rating word becomes a number ------------------------------
+rating_words <- c(One = 1L, Two = 2L, Three = 3L, Four = 4L, Five = 5L)
+books <- books |>
+  mutate(rating = unname(rating_words[rating_word])) |>
+  select(page, title, price_gbp, rating, availability, url)
+
+# ---- 5. checks --------------------------------------------------------------
+stopifnot(
+  "1,000 books" = nrow(books) == 1000,
+  "20 books on every page" = all(table(books$page) == 20),
+  "url unique" = n_distinct(books$url) == 1000,
+  "prices between 10 and 60 pounds" = all(books$price_gbp >= 10 & books$price_gbp <= 60),
+  "rating between 1 and 5" = all(books$rating %in% 1:5)
+)
+
+# ---- 6. save ----------------------------------------------------------------
 write_csv(books, "data/raw/books.csv")
 
-# ---- 4. plots ---------------------------------------------------------------
+# ---- 7. two pictures --------------------------------------------------------
+# Prices spread evenly between 10 and 60, ratings evenly over the five stars:
+# the shop is generated data, which is why both pictures look flat.
 p1 <- ggplot(books, aes(x = price_gbp)) + geom_histogram(bins = 30) +
   labs(title = "Book prices", x = "Price (GBP)", y = "Books")
 ggsave("outputs/books_price_hist.png", p1, width = 7, height = 4, dpi = 120)
+
 p2 <- ggplot(books, aes(x = factor(rating))) + geom_bar() +
   labs(title = "Star ratings", x = "Rating", y = "Books")
 ggsave("outputs/books_rating_bar.png", p2, width = 7, height = 4, dpi = 120)
 
-# ---- checks -----------------------------------------------------------------
-check_table(
-  books, expect_rows = 1000, id = "url",
-  ranges = list(price_gbp = c(5, 70), rating = c(1, 5)),
-  rules = list(
-    "20 books per page" = as.vector(table(books$page)) == 20,
-    "rating never NA" = !is.na(books$rating),
-    "availability values" = unique(books$availability)
-  )
-)
+# ---- 8. one line for the log ------------------------------------------------
+cat("books:", nrow(books), "books on", n_distinct(books$page), "pages, median price",
+    median(books$price_gbp), "GBP, mean rating", round(mean(books$rating), 2), "; two plots in outputs/\n")

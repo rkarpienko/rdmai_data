@@ -1,83 +1,53 @@
-# check.R -- checks your submission for the exercise "predict the price of used ski gear"
-#
-# What: reads outputs/predictions.csv and R/05_price_model.R and prints one
-#       PASS/FAIL line per check, then "n of m checks pass". Base R only.
-# Inputs:  outputs/predictions.csv, R/05_price_model.R, the listings file
-#          (data/raw/ski_listings.csv if it exists, else the synthetic one),
-#          optional lecturer file data/raw/ski_listings_test_prices.csv
-# Outputs: printed lines only. Exit status 1 on failure when run with Rscript.
-# How to run: source("check.R") from the project root, or
-#   "C:/Program Files/R/R-4.5.2/bin/Rscript.exe" check.R
+# check.R: checks a submission for the exercise "predict the price of used ski
+# gear": the predictions file, the notes, the script. One PASS or FAIL line per
+# check, then the error of the predictions next to the median baseline.
+# Needs:  outputs/predictions.csv, outputs/model_notes.md, R/05_price_model.R,
+#         data/raw/ski_listings.csv (or the synthetic stand-in).
+# Writes: nothing, printed lines only. Exit status 1 on a failure when run with Rscript.
+# Run:    source("check.R") from the project folder.
 
-# md5 of the shipped template, with line endings normalised (see norm_md5).
-# Lecturer: after editing the template run norm_md5("R/05_price_model.R")
-# and paste the result here.
-TEMPLATE_MD5 <- "ee20c546338b663b85609e514c68d484"
+# ---- 1. the predictions file ------------------------------------------------
+has_file <- file.exists("outputs/predictions.csv")
+cat(ifelse(has_file, "PASS", "FAIL"), "outputs/predictions.csv exists\n")
+predictions <- data.frame()
+if (has_file) predictions <- read.csv("outputs/predictions.csv", stringsAsFactors = FALSE)
 
-results <- data.frame(check = character(), result = character(), detail = character())
-add <- function(check, ok, detail = "") {
-  result <- if (is.na(ok)) "INFO" else if (ok) "PASS" else "FAIL"
-  results <<- rbind(results, data.frame(check = check, result = result, detail = detail))
-}
-# md5 of a text file after removing CRLF/LF differences (git may change them).
-norm_md5 <- function(path) {
-  tmp <- tempfile()
-  con <- file(tmp, "wb")
-  writeLines(readLines(path, warn = FALSE), con, sep = "\n", useBytes = TRUE)
-  close(con)
-  unname(tools::md5sum(tmp))
-}
+has_cols <- all(c("item_id", "price", "predicted_price") %in% names(predictions))
+cat(ifelse(has_cols, "PASS", "FAIL"), "columns item_id, price, predicted_price present\n")
 
-# ---- 1. predictions file ----------------------------------------------------
-pred_file <- "outputs/predictions.csv"
-has_pred <- file.exists(pred_file)
-add("outputs/predictions.csv exists", has_pred)
-pred <- if (has_pred) read.csv(pred_file, stringsAsFactors = FALSE) else data.frame()
-has_cols <- all(c("item_id", "predicted_price") %in% names(pred))
-add("columns item_id and predicted_price", has_cols,
-    if (has_pred) paste(names(pred), collapse = ", ") else "")
-if (has_cols) {
-  p <- pred$predicted_price
-  add("no NA values", !anyNA(pred$item_id) && !anyNA(p),
-      sprintf("%d NA", sum(is.na(pred$item_id)) + sum(is.na(p))))
-  add("predicted_price > 0 and < 5000", all(p > 0 & p < 5000, na.rm = TRUE),
-      sprintf("%d outside, observed %s to %s", sum(!(p > 0 & p < 5000), na.rm = TRUE),
-              format(min(p, na.rm = TRUE), digits = 4), format(max(p, na.rm = TRUE), digits = 4)))
-  # ids must come from the listings file the model used
-  listings_file <- if (file.exists("data/raw/ski_listings.csv")) {
-    "data/raw/ski_listings.csv"
-  } else {
-    "data/raw/ski_listings_synthetic.csv"
-  }
-  listings <- read.csv(listings_file, stringsAsFactors = FALSE)
-  unknown <- sum(!pred$item_id %in% listings$item_id)
-  cat("Listings file:", listings_file, "\n")
-  add("item_id values exist in the listings", unknown == 0,
-      sprintf("%d unknown of %d ids", unknown, nrow(pred)))
-}
+no_na <- has_cols && !anyNA(predictions$item_id) && !anyNA(predictions$price) && !anyNA(predictions$predicted_price)
+cat(ifelse(no_na, "PASS", "FAIL"), "no NA values\n")
 
-# ---- 2. the model script ----------------------------------------------------
-script <- "R/05_price_model.R"
-add("R/05_price_model.R exists", file.exists(script))
-if (file.exists(script)) {
-  add("you have changed the template", norm_md5(script) != TEMPLATE_MD5,
-      "edit R/05_price_model.R first")
-}
+in_range <- has_cols && all(predictions$predicted_price >= 1 & predictions$predicted_price <= 5000, na.rm = TRUE)
+cat(ifelse(in_range, "PASS", "FAIL"), "predicted_price between 1 and 5000 euros\n")
 
-# ---- 3. lecturer only: error against the held-out prices --------------------
-truth_file <- "data/raw/ski_listings_test_prices.csv"
-if (file.exists(truth_file) && has_cols) {
-  truth <- read.csv(truth_file, stringsAsFactors = FALSE)
-  m <- merge(pred, truth, by = "item_id", suffixes = c("_pred", "_true"))
-  price_true <- if ("price_true" %in% names(m)) m$price_true else m$price
-  mae <- mean(abs(price_true - m$predicted_price))
-  add("MAE against held-out prices", NA,
-      sprintf("%.1f EUR on %d matched items", mae, nrow(m)))
-}
+# ---- 2. the ids must come from the listings file ----------------------------
+listings_file <- "data/raw/ski_listings.csv"
+if (!file.exists(listings_file)) listings_file <- "data/raw/ski_listings_synthetic.csv"
+listings <- read.csv(listings_file, stringsAsFactors = FALSE)
+ids_known <- has_cols && all(predictions$item_id %in% listings$item_id)
+cat(ifelse(ids_known, "PASS", "FAIL"), "every item_id exists in", listings_file, "\n")
 
-# ---- 4. report --------------------------------------------------------------
-print(results, row.names = FALSE, right = FALSE)
-n_pass <- sum(results$result == "PASS")
-n_total <- sum(results$result != "INFO")
-cat(sprintf("%d of %d checks pass\n", n_pass, n_total))
-if (!interactive() && n_pass < n_total) quit(status = 1)
+# ---- 3. the notes and the script --------------------------------------------
+has_notes <- file.exists("outputs/model_notes.md")
+notes_lines <- 0
+if (has_notes) notes_lines <- length(readLines("outputs/model_notes.md", warn = FALSE))
+notes_ok <- has_notes && notes_lines >= 10
+cat(ifelse(notes_ok, "PASS", "FAIL"), "outputs/model_notes.md exists and has at least 10 lines:", notes_lines, "lines\n")
+
+has_script <- file.exists("R/05_price_model.R")
+cat(ifelse(has_script, "PASS", "FAIL"), "R/05_price_model.R exists\n")
+
+# ---- 4. the error in euros --------------------------------------------------
+# Your predictions against the price column of your own file, next to the
+# baseline every model has to beat: the median of all listing prices.
+median_price <- median(listings$price)
+mae_model <- mean(abs(predictions$price - predictions$predicted_price))
+mae_median <- mean(abs(predictions$price - median_price))
+cat("MAE of your predictions:", round(mae_model, 1), "EUR on", nrow(predictions), "rows\n")
+cat("MAE of the median baseline:", round(mae_median, 1), "EUR\n")
+
+# ---- 5. the count -----------------------------------------------------------
+n_pass <- sum(has_file, has_cols, no_na, in_range, ids_known, notes_ok, has_script)
+cat(n_pass, "of 7 checks pass\n")
+if (!interactive() && n_pass < 7) quit(status = 1)
